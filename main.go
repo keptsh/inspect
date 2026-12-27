@@ -44,7 +44,8 @@ func main() {
 	}
 	addr := ":" + envOr("PORT", "8086")
 	log.Printf("%s %s listening on %s (data %s, vision %v)", serviceName, version, addr, dataDir, srv.Vision != nil)
-	log.Fatal(http.ListenAndServe(addr, srv.Handler()))
+	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(hs.ListenAndServe())
 }
 
 func envOr(k, def string) string {
@@ -262,7 +263,10 @@ func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := ImageRecord{ID: newID(), Label: label, Format: format, Size: len(data), CreatedAt: time.Now().UTC(), Features: f}
-	if err := s.Store.AddImage(p.Name, rec, data); err != nil {
+	if err := s.Store.AddImage(p.Name, rec, data); errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	} else if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -361,16 +365,17 @@ func (s *Server) detect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var normal, anomaly *Match
+	var normalScore, anomalyScore float64 // unrounded, so close calls pick the right image
 	var normalRec ImageRecord
 	for _, im := range s.Store.Images(p.Name) {
 		score, hd, pd := Distance(f, im.Features)
 		m := &Match{ImageID: im.ID, Score: round(score), HashDistance: round(hd), PixelDistance: round(pd)}
 		if im.Label == "anomaly" {
-			if anomaly == nil || score < anomaly.Score {
-				anomaly = m
+			if anomaly == nil || score < anomalyScore {
+				anomaly, anomalyScore = m, score
 			}
-		} else if normal == nil || score < normal.Score {
-			normal, normalRec = m, im
+		} else if normal == nil || score < normalScore {
+			normal, normalRec, normalScore = m, im, score
 		}
 	}
 	if normal == nil {
@@ -381,7 +386,7 @@ func (s *Server) detect(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case normal.Score > p.Threshold:
 		d.IsAnomalous, d.Reason = true, "distance to the nearest normal image is above the threshold"
-	case anomaly != nil && anomaly.Score < normal.Score:
+	case anomaly != nil && anomalyScore < normalScore:
 		d.IsAnomalous, d.Reason = true, "closer to a labelled anomaly than to any normal image"
 	default:
 		d.Reason = "within threshold of a normal image"

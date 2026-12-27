@@ -64,7 +64,7 @@ curl -s -H "$H" -X POST localhost:8086/projects/bolts/detect --data-binary @new.
 | DELETE | `/projects/{name}/images/{id}` | Delete an image → 204 |
 | POST | `/projects/{name}/detect` | Check an image (raw body or multipart `image`). Returns `is_anomalous`, `anomaly_score`, `threshold`, `reason`, `nearest_normal`, `nearest_anomaly`, and `model` when a vision endpoint is configured (`?model=false` skips it) |
 
-Images up to 20 MB. Errors are `{"error":"message"}` with a matching status
+Images up to 20 MB and 64 megapixels. Errors are `{"error":"message"}` with a matching status
 (400 bad input, 401 auth, 404 missing, 409 conflict or no normal images yet,
 415 undecodable image).
 

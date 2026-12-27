@@ -13,6 +13,10 @@ import (
 	"math/bits"
 )
 
+// maxPixels bounds how much memory decoding one image can take. A small file
+// can claim huge dimensions.
+const maxPixels = 64_000_000
+
 // thumbSize is the side of the grayscale thumbnail compared pixel by pixel.
 const thumbSize = 16
 
@@ -25,6 +29,13 @@ type Features struct {
 // Extract decodes an image and computes its features. It returns the
 // decoded format name ("png", "jpeg", "gif").
 func Extract(data []byte) (Features, string, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return Features{}, "", fmt.Errorf("decode image: %w", err)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return Features{}, "", fmt.Errorf("image is too large: %dx%d, the limit is 64 megapixels", cfg.Width, cfg.Height)
+	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return Features{}, "", fmt.Errorf("decode image: %w", err)

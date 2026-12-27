@@ -267,3 +267,14 @@ func TestParseVerdict(t *testing.T) {
 		t.Fatal("expected error for missing field")
 	}
 }
+
+// A tiny file can claim enormous dimensions; decoding it would use gigabytes.
+func TestHugeDimensionsAreRejected(t *testing.T) {
+	ts := newTestServer(t, "", nil)
+	req(t, "POST", ts.URL+"/projects", "", "application/json", []byte(`{"name":"p"}`))
+	gif := []byte("GIF89a\xff\xff\xff\xff\x00\x00\x00;")
+	code, body := req(t, "POST", ts.URL+"/projects/p/images", "", "image/gif", gif)
+	if code != 415 || !strings.Contains(string(body), "too large") {
+		t.Fatalf("huge image: %d %s", code, body)
+	}
+}
